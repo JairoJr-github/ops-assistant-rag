@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ops Assistant</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#0b0b0b; --line:#e6e6e6; --mute:#6b6b6b; --accent:#FF5A1F; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Inter Tight",system-ui,sans-serif; color:var(--ink); background:#fff; }
+  header { background:var(--ink); color:#fff; padding:22px 36px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:24px; font-weight:800; letter-spacing:-.02em; } header h1 span { color:var(--accent); }
+  #health { font-size:13px; color:#bdbdbd; }
+  main { display:grid; grid-template-columns:1.3fr 1fr; gap:28px; padding:28px 36px; max-width:1300px; }
+  form { display:flex; gap:10px; margin-bottom:14px; }
+  textarea { flex:1; font:inherit; font-size:16px; padding:12px 14px; border:2px solid var(--ink); border-radius:10px; min-height:56px; resize:vertical; }
+  button { font:inherit; font-weight:600; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:0 22px; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; }
+  .chip { font-size:13px; font-weight:500; color:var(--ink); border:1px solid var(--ink); border-radius:999px; padding:5px 12px; cursor:pointer; background:#fff; }
+  .chip:hover { background:var(--ink); color:#fff; }
+  #answer { white-space:pre-wrap; line-height:1.55; font-size:16px; border-left:4px solid var(--accent); padding:4px 0 4px 18px; min-height:60px; }
+  .meta { margin-top:12px; font-size:13px; color:var(--mute); }
+  .meta b { color:var(--accent); }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; margin:0 0 12px; }
+  .src { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; font-size:14px; }
+  .src.cited { border-color:var(--ink); }
+  .src header { all:unset; display:flex; justify-content:space-between; font-weight:600; margin-bottom:6px; }
+  .src .n { background:var(--ink); color:#fff; border-radius:6px; padding:0 7px; margin-right:6px; }
+  .src.cited .n { background:var(--accent); }
+  .src pre { white-space:pre-wrap; margin:0; color:#333; font:13px/1.45 ui-monospace,Consolas,monospace; }
+  .score { color:var(--mute); font-weight:400; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; padding:20px; } }
+</style>
+</head>
+<body>
+<header><h1>Ops <span>Assistant</span></h1><div id="health">checking…</div></header>
+<main>
+  <section>
+    <form id="f"><textarea id="q" placeholder="Describe the incident or ask a question…" required minlength="3"></textarea><button id="go">Ask</button></form>
+    <div class="chips" id="chips"></div>
+    <div id="answer">Answers come only from your runbooks, with the source of every step.</div>
+    <div class="meta" id="meta"></div>
+  </section>
+  <aside><h2>Sources</h2><div id="sources"></div></aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, txt, c) => { const e = document.createElement(t); if (txt != null) e.textContent = txt; if (c) e.className = c; return e; };
+const examples = ["Checkout is returning 500 on /charge, what do I do?", "orders-db primary is down, how do I fail over?",
+  "Disk is at 90% on a database host", "What is the payments gateway password?", "How do I rotate the Kafka certificates?"];
+for (const x of examples) { const b = el("button", x, "chip"); b.type = "button"; b.onclick = () => { $("q").value = x; ask(); }; $("chips").append(b); }
+fetch("/health").then(r => r.json()).then(h => $("health").textContent = `${h.chunks} chunks indexed · ${h.chat_model} · local`).catch(() => $("health").textContent = "offline");
+async function ask(e) {
+  e && e.preventDefault();
+  $("go").disabled = true; $("answer").textContent = "Searching the runbooks…"; $("meta").textContent = ""; $("sources").replaceChildren();
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: $("q").value }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.status);
+    $("answer").textContent = d.answer;
+    $("meta").replaceChildren(el("span", `${((performance.now() - t0) / 1000).toFixed(1)}s · ${d.sources.filter(s => s.cited).length} source(s) cited`));
+    if (d.masked && d.masked.length) { $("meta").append(" · masked: "); $("meta").append(el("b", d.masked.join(", "))); }
+    for (const s of d.sources) {
+      const box = el("div", null, "src" + (s.cited ? " cited" : "")), h = el("header"), left = el("span");
+      left.append(el("span", String(s.n), "n"), s.title + " › " + s.section);
+      h.append(left, el("span", s.doc + " · " + s.score, "score"));
+      box.append(h, el("pre", s.excerpt)); $("sources").append(box);
+    }
+  } catch (err) { $("answer").textContent = "Error: " + err.message; }
+  $("go").disabled = false;
+}
+$("f").onsubmit = ask;
+</script>
+</body>
+</html>
